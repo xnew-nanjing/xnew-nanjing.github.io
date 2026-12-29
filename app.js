@@ -9,18 +9,27 @@ const unit = s => s==='语言培训' ? '条' : '套';
 const series = p => [p.course,p.module].filter(Boolean).join(' · ');
 const has = (v, other) => v===other?' selected':'';
 const mathSubject = s => s==='数学'||s==='语言培训';
-const paperCounts=(list,short=false)=>{
+const paperCounts=list=>{
   const years=list.filter(p=>p.pastPaper).length, tests=list.length-years;
-  if(!years) return short?'共 '+tests+' 条':tests+' 条阶段测试记录';
-  return short?'测试 '+tests+' · 真题 '+years:tests+' 条阶段测试记录、'+years+' 套 AMC8 历年真题';
+  return [tests&&tests+' 条阶段测试记录',years&&years+' 套 AMC8 历年真题'].filter(Boolean).join('、');
 };
 const blank = (icon,title,desc) => `<div class="empty">${ico(icon,36)}<h2>${esc(title)}</h2><p>${esc(desc)}</p></div>`;
 const pickButton = `<button class="btn primary" data-act="pick">${ico('openFolder')}选择资料文件夹</button>`;
-const drawer = `<button id="drawer" data-act="show" aria-label="选择课程" aria-expanded="false">${ico('menu',17)}<span>选课</span></button>`;
+const drawer = () => `<button id="drawer" data-act="show" aria-label="${past()?'筛选年份':'选择课程'}" aria-expanded="false">${ico('menu',17)}<span>${past()?'年份':'选课'}</span></button>`;
 const modal=$('modal');
-let source, data, subjects, exams, courses, context, visible=[], focusItem=null, assets=[], guide, helpTab='staff', timer;
+let source, data, subjects, exams, courses, archive, context, visible=[], focusItem=null, assets=[], guide, helpTab='staff', timer;
 const teaching=()=>context.mode==='courses';
-const collection=()=>teaching()?courses.get(context.course):exams.get(context.subject);
+const past=()=>context.mode==='past-papers';
+const collection=()=>past()?archive:teaching()?courses.get(context.course):exams.get(context.subject);
+const modes=()=>[
+  ['courses','book','教学资料',courses.size],
+  ['papers','test','阶段测试',exams.size],
+  ['past-papers','history','历年真题',archive.all.length]
+].filter(tab=>tab[3]);
+function route() {
+  const tabs=modes(), id=location.hash.slice(1);
+  return tabs.some(tab=>tab[0]===id)?id:tabs[0][0];
+}
 const isSearching=()=>!!collection().query.trim();
 const getCourse=()=>data.courses.find(c=>c.id===context.course);
 const groupFor=(p,selection)=>mathSubject(p.subject)?p.course===selection.course:p.group===selection.group;
@@ -37,11 +46,13 @@ function install(next) {
   stopMedia();
   source?.dispose();
   source=next; data=model;
-  subjects=listOf(data.papers.map(p=>p.subject));
+  const {tests,annual,periods}=Catalog.paperSections(data.papers);
+  archive={all:annual,periods,period:0,current:annual[0],query:'',hit:null};
+  subjects=listOf(tests.map(p=>p.subject));
   exams=new Map();
   courses=new Map();
   for(const subject of subjects) {
-    const all=data.papers.filter(p=>p.subject===subject);
+    const all=tests.filter(p=>p.subject===subject);
     if(subject==='数学') {
       const order = name => '零一二三四五六七八九'.indexOf(name.match(/（([一二三四五六七八九])）$/)?.[1]);
       for(const course of listOf(all.map(p=>p.course))) {
@@ -57,7 +68,7 @@ function install(next) {
     exams.set(subject,{all,open:new Set([p.group]),current:p,query:'',hit:null});
   }
   for(const c of data.courses) courses.set(c.id,{current:c.lessons[0],query:'',hit:null});
-  context={mode:exams.size?'papers':'courses',subject:subjects[0],course:data.courses[0]?.id};
+  context={mode:route(),subject:subjects[0],course:data.courses[0]?.id};
   $('library').hidden=false; $('welcome').hidden=true; $('finder').hidden=false;
   const online=source.mode==='published';
   $('source').innerHTML=`${ico(online?'globe':'device',17)}<b>${online?'公开资料':'本机资料'}</b><span>${source.count} 份</span>${ico('next',14)}`;
@@ -80,10 +91,10 @@ function welcome(reason='') {
 }
 function topBar() {
   const t=teaching(), s=collection();
-  $('navigation').innerHTML=[['papers','test','阶段测试',exams.size],['courses','book','教学资料',courses.size]].filter(a=>a[3]).map(([id,icon,text])=>
+  $('navigation').innerHTML=modes().map(([id,icon,text])=>
     `<button class="${has(context.mode,id)}" data-act="mode" data-value="${id}" aria-pressed="${context.mode===id}">${ico(icon,19)}${text}</button>`).join('');
   const input=$('search');
-  input.placeholder=t?'搜索讲次、主题或文件名':context.subject==='语言培训'?'搜索考试、班型或专项':context.subject==='数学'?'搜索课程、阶段、真题或年份':'搜索'+context.subject+'课程、阶段或考点';
+  input.placeholder=past()?'搜索年份、真题或双语解析':t?'搜索讲次、主题或文件名':context.subject==='语言培训'?'搜索考试、班型或专项':'搜索课程、阶段或考点';
   input.setAttribute('aria-label',input.placeholder);
   if(input.value!==s.query) input.value=s.query;
   $('clear').hidden=!s.query; $('shortcut').hidden=!!s.query;
@@ -94,15 +105,22 @@ function expandable(s) {
 }
 function sidebar(reset) {
   const t=teaching(), s=collection(), tree=$('tree'), scroll=tree.scrollTop;
-  const close=`<button class="only-slide" data-act="hide" aria-label="关闭课程目录">${ico('close')}</button>`;
-  if(t) {
+  const close=`<button class="only-slide" data-act="hide" aria-label="${past()?'关闭年份筛选':'关闭课程目录'}">${ico('close')}</button>`;
+  tree.setAttribute('aria-label',past()?'年份筛选':'课程目录');
+  if(past()) {
+    $('subjects').innerHTML=`<div class="section-label">考试项目${close}</div>
+      <button class="course selected" data-act="period" data-value="0" aria-label="查看 AMC8 全部年份">${ico('math',18)}<span>AMC8</span><small>${s.all.length} 套</small></button>`;
+    tree.innerHTML='<div class="section-label">年份筛选</div>'+s.periods.map(({title,items},i)=>
+      `<button class="row period${has(i,s.period)}" data-act="period" data-value="${i}" aria-pressed="${s.period===i}">
+        ${ico(i?'calendar':'history',17)}<span>${esc(title)}</span><small>${items.length} 套</small></button>`).join('');
+  } else if(t) {
     $('subjects').innerHTML=`<div class="section-label">教学课程<span>${courses.size} 门</span>${close}</div>`;
     tree.innerHTML=data.courses.map((c,i)=>`<button class="course${has(c.id,context.course)}" data-act="course" data-value="${i}" aria-pressed="${c.id===context.course}">
       ${ico('books',18)}<span>${esc(c.title)}</span><small>${c.lessons.length} 组</small></button>`).join('')+
       `<div class="all-files"><button data-act="clear" class="row${!isSearching()?' selected':''}">${ico('folder',17)}全部资料<small>${getCourse().fileCount} 份</small></button></div>`;
   } else {
     const icons={'数学':'math','化学':'flask','经济':'trend','语言培训':'globe'};
-    $('subjects').innerHTML=`<div class="section-label">学科<span>${paperCounts(data.papers,true)}</span>${close}</div><div class="subject-grid">`+
+    $('subjects').innerHTML=`<div class="section-label">学科<span>共 ${data.papers.length-archive.all.length} 条</span>${close}</div><div class="subject-grid">`+
       subjects.map((a,i)=>`<button data-act="subject" class="${has(context.subject,a)}" data-value="${i}" title="${a==='数学'?paperCounts(exams.get(a).all):exams.get(a).all.length+' '+unit(a)}" aria-pressed="${context.subject===a}">${ico(icons[a]||'book',17)}${esc(a)}</button>`).join('')+'</div>';
     const groups=listOf(s.all.map(p=>p.group));
     if(groups.includes('袋鼠'))groups.unshift(...groups.splice(groups.indexOf('袋鼠'),1));
@@ -127,24 +145,36 @@ function sidebar(reset) {
 function results() {
   const s=collection(), t=teaching(), q=isSearching(), chosen=s.current;
   if(t) visible=getCourse().lessons.filter(l=>Catalog.matchLesson(l,s.query)!==null);
-  else {
-    visible=s.all.filter(p=>q?Catalog.matchPaper(p,s.query):groupFor(p,chosen)&&p.module===chosen.module);
-    if(q && /真题|解析|详解|\d{4}/.test(s.query.normalize('NFKC'))) {
-      visible.sort((a,b)=>Number(b.pastPaper)-Number(a.pastPaper));
-    }
-  }
+  else if(past()) visible=s.periods[s.period].items.filter(p=>!q||Catalog.matchPaper(p,s.query));
+  else visible=s.all.filter(p=>q?Catalog.matchPaper(p,s.query):groupFor(p,chosen)&&p.module===chosen.module);
+  // 保留原数学搜索入口。仅真题命中时可直接查看，不能改变阶段测试中的课程选择。
+  const related=context.mode==='papers'&&q&&context.subject==='数学'
+    ?archive.all.filter(p=>Catalog.matchPaper(p,s.query)):[];
+  const onlyPast=!visible.length&&related.length>0;
+  if(onlyPast) visible=related;
+  const annual=past()||onlyPast;
   const previous=q&&!t?s.hit:chosen;
   focusItem=visible.includes(previous)?previous:visible[0];
-  if(t&&focusItem) s.current=focusItem;
-  const name=q?'搜索结果':t?getCourse().title:mathSubject(context.subject)?chosen.course:chosen.group+' '+context.subject;
+  if((t||past())&&focusItem) s.current=focusItem;
+  const name=onlyPast?'历年真题':q?'搜索结果':t?getCourse().title:annual||mathSubject(context.subject)?chosen.course:chosen.group+' '+context.subject;
   let sub='';
-  if(!q&&!t) {
+  if(past()&&s.period) {
+    sub=`<button class="range-tag" data-act="period" data-value="0" aria-label="取消年份筛选">${esc(s.periods[s.period].title)}${ico('close',14)}</button>`;
+  } else if(related.length) {
+    const label=onlyPast?'转到「历年真题」栏目':'查看匹配的历年真题（'+related.length+' 套）';
+    sub=`<button class="past-link" data-act="to-past">${ico('history',16)}${label}${ico('next',15)}</button>`;
+  } else if(!q&&context.mode==='papers') {
     const units=listOf(s.all.filter(p=>p.course===chosen.course&&p.module).map(p=>p.module));
     if(units.length) sub='<div class="modules">'+units.map(m=>`<button data-act="choose" class="${has(chosen.module,m)}" data-value="${s.all.findIndex(p=>p.course===chosen.course&&p.module===m)}">${esc(m)}</button>`).join('')+'</div>';
   }
-  $('list-head').innerHTML=`<div class="list-title">${drawer}<h1>${esc(name)}</h1><span class="count">${visible.length} ${q?'条':t?'组':unit(context.subject)}</span>${q?'<button class="link" data-act="clear">清空</button>':''}</div>${sub}`;
-  const list=$('list'); list.className=t?'lessons':'papers';
+  const suffix=annual?'套':q?'条':t?'组':unit(context.subject);
+  $('list-head').innerHTML=`<div class="list-title">${drawer()}<h1>${esc(name)}</h1><span class="count">${visible.length} ${suffix}</span>${q?'<button class="link" data-act="clear">清空</button>':''}</div>${sub}`;
+  const list=$('list'); list.className=annual?'annual':t?'lessons':'papers';
   list.innerHTML=visible.map((p,i)=>{
+    if(annual) return `<button class="entry${has(p,focusItem)}" aria-pressed="${p===focusItem}" data-act="item" data-value="${i}">
+      <span class="number">${ico('calendar',20)}</span><span class="summary">
+      <strong>${esc(p.stage)}</strong><span class="meta">试卷 ${p.files['学生卷'].pages} 页<i></i>双语解析 ${p.files['双语解析'].pages} 页</span>
+      </span><span class="chev">${ico('next',16)}</span></button>`;
     const printed=t?null:p.stage.match(/（([一二三四五六七八九])）$/);
     const id=t?p.code:two(printed?'零一二三四五六七八九'.indexOf(printed[1]):1+s.all.filter(a=>groupFor(a,p)&&a.module===p.module).indexOf(p));
     const full=!t&&(q||!mathSubject(p.subject));
@@ -192,7 +222,7 @@ function stopMedia() {
 function detail() {
   stopMedia(); assets=[]; guide=null;
   const box=$('detail'), t=teaching(), s=collection(), item=focusItem;
-  if(!item){ box.innerHTML=blank('books','暂时没有可显示的资料',t?'正在搜索 '+getCourse().title:'正在搜索 '+context.subject);return; }
+  if(!item){ box.innerHTML=blank('books','暂时没有可显示的资料',past()?'正在搜索 AMC8 历年真题':t?'正在搜索 '+getCourse().title:'正在搜索 '+context.subject);return; }
   const p=t?item.assessment:item;
   const filters=t?Catalog.matchLesson(item,s.query)||[]:[];
   const title=t?item.title:!mathSubject(p.subject)?p.course:p.stage;
@@ -209,7 +239,7 @@ function detail() {
   const lines=files.map(a=>fileRow(a,filters.includes(a.role),p?.course==='袋鼠 L1'&&a.role==='参考答案'?'部分参考答案':'')).join('');
   const extra=manual?`<button class="link" data-act="preview" data-value="${assets.push(manual)-1}">${ico('book',16)}课程说明</button>`:'';
   box.innerHTML=`<div class="detail-wrap">
-    <button class="mobile-back" data-act="back">${ico('back',17)}返回${t?'讲次':'试卷'}列表</button>
+    <button class="mobile-back" data-act="back">${ico('back',17)}返回${past()?'年份':t?'讲次':'试卷'}列表</button>
     <div class="hero"><div class="overline">${esc(course)}</div><h2>${esc(title)}</h2>
      ${stats.length?'<div class="facts">'+stats.map(([icon,v])=>`<span>${ico(icon,16)}${esc(v)}</span>`).join('')+'</div>':item.english?'<p>'+esc(item.english)+'</p>':''}
     </div>${assessment}
@@ -311,9 +341,9 @@ document.addEventListener('fullscreenchange',()=>{
 });
 function help() {
   dialog('使用帮助',`<div class="dialog-body">
-    <h3>阶段测试</h3><p>选择学科和课程，点开试卷查看范围和配套文件。搜索会查找当前学科下的所有课程。部分试卷附有班主任考试通知和任课老师反馈模板，可直接复制。</p>
-    <h3>AMC8 历年真题</h3><p>在「阶段测试」中选择「数学」，展开「AMC」，点「AMC8 历年真题」按年份查看。也可搜索「AMC8 2026」或「双语解析」。发给学生时请选择「真题试卷」，双语解析含答案。</p>
     <h3>教学资料</h3><p>先选课，再搜讲号、主题或资料名称，例如「第 3 讲 教师讲义」或「质数 词汇表答案」。右侧保留本讲全部文件，紫色标记表示匹配。</p>
+    <h3>阶段测试</h3><p>选择学科和课程，点开试卷查看范围和配套文件。搜索会查找当前学科下的所有课程。部分试卷附有班主任考试通知和任课老师反馈模板，可直接复制。</p>
+    <h3>历年真题</h3><p>点顶部「历年真题」，选年份即可查看 AMC8 真题和双语解析。也可以直接搜索「2026」或使用年份筛选，手机上点「年份」展开筛选。双语解析含答案，发给学生时请选择「真题试卷」。</p>
     <h3>发放与打印</h3><p>只向学生发放学生用资料。PDF 可预览和打印，Word 请下载原件，配有 MP3 的试卷可以直接播放。部分模考需要另行扫码。</p>
     ${window.RHINO_PUBLISHED?'<h3>在线使用</h3><p>无需登录或选择文件夹。预览时，可用左右方向键翻页。打印请先打开 PDF 原件。教师卷和答案也对外公开，请只将学生版文件发给学生。</p>':'<h3>在本机使用</h3><p>双击本机试用包内的 index.html，或在空白网页中选择解压后的「资料」文件夹。浏览记录只保留到刷新或关闭本页。手动选择的文件夹在刷新后需重新选择。</p>'}
     <div class="byline">由 Rishao 和 GPT-6.3 Astra Ultra 制作</div></div>`);
@@ -350,8 +380,8 @@ function clearQuery() {
 function showItem(idx) {
   const s=collection();
   focusItem=visible[idx];s.hit=focusItem;
-  if(teaching()||!isSearching()) s.current=focusItem;
-  else { s.current=focusItem; s.open.add(focusItem.group); sidebar(false); }
+  if(!focusItem.pastPaper||past()) s.current=focusItem;
+  if(context.mode==='papers'&&isSearching()&&!focusItem.pastPaper) { s.open.add(focusItem.group); sidebar(false); }
   $('list').querySelectorAll('.entry').forEach((btn,n)=>{
     btn.classList.toggle('selected',idx===n);
     btn.setAttribute('aria-pressed',String(idx===n));
@@ -359,6 +389,18 @@ function showItem(idx) {
   detail();$('library').classList.add('detail-open');
   if(matchMedia('(max-width: 735px)').matches) $('detail').focus({preventScroll:true});
 }
+function openMode(mode) {
+  hideDrawer();back();context.mode=mode;render();
+}
+function navigate(mode) {
+  if(location.hash.slice(1)===mode) openMode(mode);
+  else location.hash=mode;
+}
+window.addEventListener('hashchange',()=>{
+  if(!context) return;
+  if(modal.open) closeViewer();
+  openMode(route());
+});
 document.addEventListener('click',event=>{
   const target=event.target.closest('[data-act]');
   if(!target) return;
@@ -368,7 +410,7 @@ document.addEventListener('click',event=>{
     case 'help':help();break;
     case 'source':about();break;
     case 'release':
-      modal.close();stopMedia();source.dispose();source=null;context=null;data=null;assets=[];visible=[];focusItem=null;guide=null;subjects=null;courses=null;exams=null;
+      modal.close();stopMedia();source.dispose();source=null;context=null;data=null;assets=[];visible=[];focusItem=null;guide=null;subjects=null;courses=null;exams=null;archive=null;
       for(const id of ['tree','detail','subjects','source','navigation','list','list-head']) $(id).replaceChildren();
       $('search').value='';welcome();break;
     case 'pick':modal.close();$('folder').click();break;
@@ -380,7 +422,14 @@ document.addEventListener('click',event=>{
     case 'show':$('library').classList.add('drawer-open');target.setAttribute('aria-expanded','true');$('sidebar').querySelector('button.only-slide').focus();break;
     case 'hide':hideDrawer();$('drawer')?.focus();break;
     case 'back':back();$('list').querySelector('.selected')?.focus();break;
-    case 'mode':hideDrawer();back();context.mode=value;render();break;
+    case 'mode':navigate(value);break;
+    case 'period':
+      s.period=idx;s.query='';s.hit=null;
+      if(!s.periods[idx].items.includes(s.current)) s.current=s.periods[idx].items[0];
+      hideDrawer();back();render(false);break;
+    case 'to-past':
+      archive.period=0;archive.query=s.query;archive.hit=focusItem?.pastPaper?focusItem:null;
+      navigate('past-papers');break;
     case 'subject':context.subject=subjects[idx];back();render();if(!mathSubject(context.subject))hideDrawer();break;
     case 'group':{
       const g=s.all[idx].group;
@@ -415,6 +464,7 @@ $('folder').addEventListener('change',async e=>{
 });
 $('search').addEventListener('input',e=>{
   const s=collection(); s.query=e.target.value; s.hit=null;
+  if(past()&&isSearching()) s.period=0;
   hideDrawer();back();topBar();sidebar(false);results();detail();
 });
 $('clear').addEventListener('click',()=>{clearQuery();$('search').focus()});

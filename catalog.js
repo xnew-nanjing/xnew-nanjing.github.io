@@ -188,5 +188,23 @@
     return { papers, courses };
   }
 
-  window.Catalog = Object.freeze({ build, matchPaper, matchLesson });
+  // 试卷与解析共用同一条年份记录，分栏目时不复制文件。
+  function paperSections(papers) {
+    const tests = papers.filter(p => !p.pastPaper);
+    const annual = papers.filter(p => p.pastPaper);
+    const decades = new Map();
+    for (const p of annual) {
+      const start = Math.floor(p.year / 10) * 10;
+      if (!decades.has(start)) decades.set(start, []);
+      decades.get(start).push(p);
+    }
+    const periods = [{ title: '全部年份', items: annual }];
+    for (const items of decades.values()) {
+      const first = items[items.length - 1].year, last = items[0].year;
+      periods.push({ title: (first === last ? first : first + '–' + last) + ' 年', items });
+    }
+    return { tests, annual, periods };
+  }
+
+  window.Catalog = Object.freeze({ build, matchPaper, matchLesson, paperSections });
 })();
