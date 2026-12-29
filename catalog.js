@@ -2,9 +2,9 @@
 (() => {
   'use strict';
 
-  const paperOrder = ['学生卷', '教师卷', '教师原卷', '参考答案', '参考范文', '听力文稿', '原卷', '听力音频', '使用说明'];
+  const paperOrder = ['学生卷', '双语解析', '教师卷', '教师原卷', '参考答案', '参考范文', '听力文稿', '原卷', '听力音频', '使用说明'];
   const lessonOrder = ['学生讲义', '教师讲义', '学生作业', '教师作业', '课堂演示（PDF）', '双语词汇表', '双语词汇表答案'];
-  const answers = new Set(['教师讲义', '教师作业', '双语词汇表答案', '教师卷', '教师原卷', '参考答案']);
+  const answers = new Set(['教师讲义', '教师作业', '双语词汇表答案', '教师卷', '教师原卷', '参考答案', '双语解析']);
   const restricted = new Set(['听力文稿', '参考范文']);
   const paperIndex = new WeakMap(), lessonIndex = new WeakMap();
 
@@ -25,7 +25,7 @@
     } else if (course?.id === 'amc8-basic' && role === '课堂演示（PDF）') {
       name = course.title + ' ' + name;
     } else if (course?.id === 'pre-amc10' && lesson.id === 17 && role === '学生讲义' && raw.pages === 18) {
-      hint = '本文件共 18 页，第 10–18 页与第 18 讲重复。只打印第 17 讲时，请选第 1–9 页。';
+      hint = '本文件共 18 页，第 10–18 页与第 18 讲重复。只打印第 17 讲时，请选第 1–9 页。后九页的解析见第 18 讲教师讲义。';
     }
     const badge = restricted.has(role) ? '教师用' : answers.has(role) ? '含答案' : '';
     return { ...raw, role, name, kind, teacher: !!badge, badge, hint };
@@ -61,7 +61,8 @@
   function buildPaper(raw) {
     const id = [raw.subject, raw.course, raw.module, raw.stage].filter(Boolean).join(' ');
     const files = filesFor(raw.files, paperOrder);
-    const paper = { ...raw, id, files };
+    const pastPaper = raw.subject === '数学' && raw.group === 'AMC' && raw.course === 'AMC8 历年真题';
+    const paper = { ...raw, id, files, pastPaper };
     const { course, group, module, stage, subject, topics, form, minutes, scope, aliases } = paper;
     check(course && subject && stage && files['学生卷'], '试卷名称和学生卷');
     const extra = module === 'S1' ? '统计学 概率 statistics' :
@@ -73,6 +74,17 @@
     if (subject === '语言培训') {
       fields.push(group + stage, stage.replace(/阶段测(?!试)/g, '阶段测试'), files['学生卷'].name);
       if (files['听力音频']) fields.push('MP3 本地音频');
+    }
+    if (pastPaper) {
+      const { year } = paper;
+      check(Number.isSafeInteger(year) && files['双语解析'] && stage.includes(String(year)), 'AMC8 真题年份和配套解析');
+      files['学生卷'].displayRole = '真题试卷';
+      files['学生卷'].name = 'AMC8 ' + year + ' 年真题试卷.pdf';
+      files['双语解析'].name = 'AMC8 ' + year + ' 年真题双语解析.pdf';
+      fields.push('真题试卷', '中英文详解', '中英文解析', '中英双语解析', '双语详解', '真题解析', '真题答案',
+        'AMC8真题' + year, 'AMC8' + year + '年真题', year + 'AMC8真题', year + '真题',
+        'AMC8真题中英文详解', 'AMC8双语解析', 'AMC8中英文详解', 'past paper', 'solutions',
+        ...Object.values(files).map(file => file.url.split('/').pop()));
     }
     paperIndex.set(paper, fields.filter(Boolean).map(norm).join('\n'));
     return paper;
@@ -90,6 +102,7 @@
   }
 
   const roleAliases = {
+    教师讲义: '教师版讲义 教师版本讲义 老师版讲义 老师版本讲义 讲师版讲义 讲师讲义 讲义教师版 讲义老师版 教师用讲义 讲义答案 讲义解析',
     教师作业: '参考答案 作业答案 作业解析 教师版作业 老师作业',
     双语词汇表: '单词表 英文词汇 课后词汇表',
     双语词汇表答案: '词汇答案 词汇自测答案 词汇表答案 词汇参考答案 Answer Key',
@@ -164,6 +177,11 @@
   function build(data) {
     check(Array.isArray(data?.papers) && Array.isArray(data.courses), '试卷及教学资料索引');
     const papers = data.papers.map(buildPaper);
+    // 保留原课程顺序，仅在真题所在位置按年份倒序排列。
+    const yearly = papers.filter(p => p.pastPaper).sort((a,b) => b.year-a.year);
+    check(new Set(yearly.map(p => p.year)).size === yearly.length, '重复的真题年份');
+    let yearIndex = 0;
+    for (const [i, p] of papers.entries()) if (p.pastPaper) papers[i] = yearly[yearIndex++];
     const courses = data.courses.map(course => buildCourse(course, papers));
     check(new Set(papers.map(p => p.id)).size === papers.length, '重复的试卷');
     check(new Set(courses.map(c => c.id)).size === courses.length, '重复的课程');

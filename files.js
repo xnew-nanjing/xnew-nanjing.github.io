@@ -6,7 +6,7 @@
     ['docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
     ['mp3', 'audio/mpeg']
   ]);
-  const paperRoles = new Set(['学生卷','教师卷','教师原卷','参考答案','参考范文','听力文稿','原卷','听力音频','使用说明']);
+  const paperRoles = new Set(['学生卷','双语解析','教师卷','教师原卷','参考答案','参考范文','听力文稿','原卷','听力音频','使用说明']);
   const lessonRoles = new Set(['学生讲义','教师讲义','学生作业','教师作业','课堂演示（PDF）','双语词汇表','双语词汇表答案']);
   const record = value => value && typeof value === 'object' && !Array.isArray(value);
   const label = s => typeof s === 'string' && s.trim() !== '';
@@ -39,6 +39,13 @@
     }
     for (const p of data.papers) {
       check(record(p) && [p.subject,p.group,p.course,p.stage].every(label) && p.files?.['学生卷']);
+      if (p.course === 'AMC8 历年真题' || p.files['双语解析']) {
+        check(p.subject === '数学' && p.group === 'AMC' && p.course === 'AMC8 历年真题' &&
+          Number.isSafeInteger(p.year) && p.year >= 1000 && p.year <= 9999 &&
+          Object.keys(p.files).length === 2 &&
+          ['学生卷','双语解析'].every(role => /\.pdf$/i.test(p.files[role]?.url)),
+          '请核对 AMC8 真题年份、试卷和双语解析。');
+      }
       check([p.module,p.scope,p.topics,p.form,p.note,p.aliases].every(s => s == null || typeof s === 'string') &&
         [p.minutes,p.points].every(n => n == null || (Number.isSafeInteger(n) && n >= 0)) &&
         (!p.guide || (record(p.guide) && Object.values(p.guide).every(s => s == null || typeof s === 'string'))));
@@ -98,7 +105,7 @@
 
   function published(data) {
     const {origin, pathname} = window.location;
-    const official = origin === 'https://shihaol558-glitch.github.io' && ['/nj-library/','/nj-library/index.html'].includes(pathname);
+    const official = origin === 'https://xnew-nanjing.github.io' && ['/','/index.html'].includes(pathname);
     const preview = /^http:\/\/127\.0\.0\.1:\d+$/.test(origin) && pathname === '/';
     check(official || preview, '请从指定的资料库网址打开网页版。');
     return source(data, inventory(data), 'published');

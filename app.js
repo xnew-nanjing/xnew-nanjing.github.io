@@ -9,6 +9,11 @@ const unit = s => s==='语言培训' ? '条' : '套';
 const series = p => [p.course,p.module].filter(Boolean).join(' · ');
 const has = (v, other) => v===other?' selected':'';
 const mathSubject = s => s==='数学'||s==='语言培训';
+const paperCounts=(list,short=false)=>{
+  const years=list.filter(p=>p.pastPaper).length, tests=list.length-years;
+  if(!years) return short?'共 '+tests+' 条':tests+' 条阶段测试记录';
+  return short?'测试 '+tests+' · 真题 '+years:tests+' 条阶段测试记录、'+years+' 套 AMC8 历年真题';
+};
 const blank = (icon,title,desc) => `<div class="empty">${ico(icon,36)}<h2>${esc(title)}</h2><p>${esc(desc)}</p></div>`;
 const pickButton = `<button class="btn primary" data-act="pick">${ico('openFolder')}选择资料文件夹</button>`;
 const drawer = `<button id="drawer" data-act="show" aria-label="选择课程" aria-expanded="false">${ico('menu',17)}<span>选课</span></button>`;
@@ -64,12 +69,12 @@ function welcome(reason='') {
   $('finder').hidden=true; $('library').hidden=true; $('welcome').hidden=false;
   if(window.RHINO_PUBLISHED){
     $('welcome').innerHTML=`<div class="start"><h1>暂时无法读取资料目录</h1>${warn(reason)}
-    <p>请检查网络后刷新网页，或通过<a href="https://shihaol558-glitch.github.io/nj-library/">资料库首页</a>重新打开。</p></div>`;
+    <p>请检查网络后刷新网页，或通过<a href="https://xnew-nanjing.github.io/">资料库首页</a>重新打开。</p></div>`;
     return;
   }
   $('welcome').innerHTML=`<div class="start"><img src="geometry.svg" alt="">
    <div class="overline">犀牛教育 · 南京校区</div><h1>打开本机资料库</h1>
-   <p>选择老师提供的「资料」文件夹，即可查找阶段测试、讲义、作业和课堂演示。</p>
+   <p>选择老师提供的「资料」文件夹，即可查找阶段测试、历年真题、讲义、作业和课堂演示。</p>
    ${warn(reason)}<div class="actions">${pickButton}<button class="btn" data-act="help">使用帮助</button></div>
    <small>${ico('lock',15)}文件只在当前浏览器中读取，网页不会上传资料。</small></div>`;
 }
@@ -78,7 +83,7 @@ function topBar() {
   $('navigation').innerHTML=[['papers','test','阶段测试',exams.size],['courses','book','教学资料',courses.size]].filter(a=>a[3]).map(([id,icon,text])=>
     `<button class="${has(context.mode,id)}" data-act="mode" data-value="${id}" aria-pressed="${context.mode===id}">${ico(icon,19)}${text}</button>`).join('');
   const input=$('search');
-  input.placeholder=t?'搜索讲次、主题或文件名':context.subject==='语言培训'?'搜索考试、班型或专项':'搜索'+context.subject+'课程、阶段或考点';
+  input.placeholder=t?'搜索讲次、主题或文件名':context.subject==='语言培训'?'搜索考试、班型或专项':context.subject==='数学'?'搜索课程、阶段、真题或年份':'搜索'+context.subject+'课程、阶段或考点';
   input.setAttribute('aria-label',input.placeholder);
   if(input.value!==s.query) input.value=s.query;
   $('clear').hidden=!s.query; $('shortcut').hidden=!!s.query;
@@ -97,8 +102,8 @@ function sidebar(reset) {
       `<div class="all-files"><button data-act="clear" class="row${!isSearching()?' selected':''}">${ico('folder',17)}全部资料<small>${getCourse().fileCount} 份</small></button></div>`;
   } else {
     const icons={'数学':'math','化学':'flask','经济':'trend','语言培训':'globe'};
-    $('subjects').innerHTML=`<div class="section-label">学科<span>共 ${data.papers.length} 条</span>${close}</div><div class="subject-grid">`+
-      subjects.map((a,i)=>`<button data-act="subject" class="${has(context.subject,a)}" data-value="${i}" title="${exams.get(a).all.length} ${unit(a)}" aria-pressed="${context.subject===a}">${ico(icons[a]||'book',17)}${esc(a)}</button>`).join('')+'</div>';
+    $('subjects').innerHTML=`<div class="section-label">学科<span>${paperCounts(data.papers,true)}</span>${close}</div><div class="subject-grid">`+
+      subjects.map((a,i)=>`<button data-act="subject" class="${has(context.subject,a)}" data-value="${i}" title="${a==='数学'?paperCounts(exams.get(a).all):exams.get(a).all.length+' '+unit(a)}" aria-pressed="${context.subject===a}">${ico(icons[a]||'book',17)}${esc(a)}</button>`).join('')+'</div>';
     const groups=listOf(s.all.map(p=>p.group));
     if(groups.includes('袋鼠'))groups.unshift(...groups.splice(groups.indexOf('袋鼠'),1));
     const foldable=expandable(s), opened=foldable.some(g=>s.open.has(g));
@@ -122,7 +127,12 @@ function sidebar(reset) {
 function results() {
   const s=collection(), t=teaching(), q=isSearching(), chosen=s.current;
   if(t) visible=getCourse().lessons.filter(l=>Catalog.matchLesson(l,s.query)!==null);
-  else visible=s.all.filter(p=>q?Catalog.matchPaper(p,s.query):groupFor(p,chosen)&&p.module===chosen.module);
+  else {
+    visible=s.all.filter(p=>q?Catalog.matchPaper(p,s.query):groupFor(p,chosen)&&p.module===chosen.module);
+    if(q && /真题|解析|详解|\d{4}/.test(s.query.normalize('NFKC'))) {
+      visible.sort((a,b)=>Number(b.pastPaper)-Number(a.pastPaper));
+    }
+  }
   const previous=q&&!t?s.hit:chosen;
   focusItem=visible.includes(previous)?previous:visible[0];
   if(t&&focusItem) s.current=focusItem;
@@ -154,7 +164,7 @@ function results() {
 function fileRow(a,marked=false,caption='') {
   const n=assets.push(a)-1;
   const word=a.kind==='docx', sound=a.kind==='mp3';
-  let label=caption||a.role.replace('（PDF）','');
+  let label=caption||a.displayRole||a.role.replace('（PDF）','');
   if(teaching()&&a.role==='教师作业'&&['pre-amc10','amc10-basic'].includes(context.course)) label='作业答案';
   const icon=sound?'audio':a.teacher?'lock':a.role.includes('讲义')?'book':a.role.includes('作业')?'pen':a.role.startsWith('课堂')?'screen':'paper';
   const info=word?'Word 原件':sound?'MP3':'PDF · '+a.pages+' 页';
@@ -255,7 +265,7 @@ function preview(a, browserReader=false) {
   </div>`:'';
   const content=local?`<div id="canvas" aria-live="polite"><span id="wait">正在读取…</span>${web?'<canvas id="page" role="img"></canvas>':'<img id="page" alt="">'}</div>`:
     `<iframe title="PDF 预览" src="${url}#view=FitH" allowfullscreen></iframe>`;
-  dialog(a.name,`<div class="pdf-tools"><span>${a.teacher?ico('lock',16):ico('paper',16)}${esc(a.role)} · ${a.pages} 页</span>
+  dialog(a.name,`<div class="pdf-tools"><span>${a.teacher?ico('lock',16):ico('paper',16)}${esc(a.displayRole||a.role)} · ${a.pages} 页</span>
     ${controls}
     <a class="btn" target="_blank" rel="noopener noreferrer" href="${url}">${ico('open',15)}打开原件</a>
     <a class="btn primary" target="_blank" rel="noopener noreferrer" download="${esc(a.name)}" href="${url}">${ico('download',16)}下载</a></div>
@@ -301,21 +311,22 @@ document.addEventListener('fullscreenchange',()=>{
 });
 function help() {
   dialog('使用帮助',`<div class="dialog-body">
-    <h3>阶段测试</h3><p>选择学科和课程，点开试卷查看范围和配套文件。搜索会查找当前学科下的所有课程。班主任可复制考试通知，任课老师可复制反馈模板。</p>
-    <h3>教学资料</h3><p>先选课，再搜讲号、主题或资料名称，例如「第 3 讲」或「质数 词汇表答案」。右侧保留本讲全部文件，紫色标记表示匹配。</p>
+    <h3>阶段测试</h3><p>选择学科和课程，点开试卷查看范围和配套文件。搜索会查找当前学科下的所有课程。部分试卷附有班主任考试通知和任课老师反馈模板，可直接复制。</p>
+    <h3>AMC8 历年真题</h3><p>在「阶段测试」中选择「数学」，展开「AMC」，点「AMC8 历年真题」按年份查看。也可搜索「AMC8 2026」或「双语解析」。发给学生时请选择「真题试卷」，双语解析含答案。</p>
+    <h3>教学资料</h3><p>先选课，再搜讲号、主题或资料名称，例如「第 3 讲 教师讲义」或「质数 词汇表答案」。右侧保留本讲全部文件，紫色标记表示匹配。</p>
     <h3>发放与打印</h3><p>只向学生发放学生用资料。PDF 可预览和打印，Word 请下载原件，配有 MP3 的试卷可以直接播放。部分模考需要另行扫码。</p>
     ${window.RHINO_PUBLISHED?'<h3>在线使用</h3><p>无需登录或选择文件夹。预览时，可用左右方向键翻页。打印请先打开 PDF 原件。教师卷和答案也对外公开，请只将学生版文件发给学生。</p>':'<h3>在本机使用</h3><p>双击本机试用包内的 index.html，或在空白网页中选择解压后的「资料」文件夹。浏览记录只保留到刷新或关闭本页。手动选择的文件夹在刷新后需重新选择。</p>'}
     <div class="byline">由 Rishao 和 GPT-6.3 Astra Ultra 制作</div></div>`);
 }
 function about() {
   if(source.mode==='published'){
-    dialog('资料库说明',`<div class="dialog-body"><p class="summary-line">共 ${source.count} 份独立文件，涵盖 ${data.papers.length} 条阶段测试记录和 ${data.courses.length} 门课的教学资料。共用文件只统计一次。</p>
+    dialog('资料库说明',`<div class="dialog-body"><p class="summary-line">共 ${source.count} 份独立文件，涵盖 ${paperCounts(data.papers)}和 ${data.courses.length} 门课的教学资料。共用文件只统计一次。</p>
     <h3>浏览与下载</h3><p>选择学科或课程，找到需要的文件即可在线查看或下载。刷新或关闭网页后，浏览位置会重置。</p>
     ${warn('本资料库公开访问，包含教师卷和答案。请将学生用文件单独发给学生。')}
     <div class="byline">由 Rishao 和 GPT-6.3 Astra Ultra 制作</div></div>`);
     return;
   }
-  dialog('本机资料',`<div class="dialog-body"><p class="summary-line">共 ${source.count} 份独立文件，含 ${data.papers.length} 条测试记录、${data.courses.length} 门课程。共用文件仅计一次。</p>
+  dialog('本机资料',`<div class="dialog-body"><p class="summary-line">共 ${source.count} 份独立文件，涵盖 ${paperCounts(data.papers)}和 ${data.courses.length} 门课的教学资料。共用文件只统计一次。</p>
    <h3>当前来源</h3><p>${source.mode==='bundled'?'与网页放在一起的本机资料包。':'你刚刚选择的本机文件夹。刷新后需重新选择。'}页面不会把资料传到网络。</p>
    ${warn('资料包含教师卷和答案，请勿将完整资料包发给学生。')}
    <h3>切换资料</h3><p>选择包含「馆藏.json」「试卷」「教学资料」的文件夹。浏览器可能会使用“上传”字样，本页仅在本地读取，不会改动原文件。</p>
