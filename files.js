@@ -46,7 +46,7 @@
           ['学生卷','双语解析'].every(role => /\.pdf$/i.test(p.files[role]?.url)),
           '请核对 AMC8 真题年份、试卷和双语解析。');
       }
-      check([p.module,p.scope,p.topics,p.form,p.note,p.aliases].every(s => s == null || typeof s === 'string') &&
+      check([p.module,p.scope,p.topics,p.form,p.note,p.aliases,p.errata,p.teacherLabel].every(s => s == null || typeof s === 'string') &&
         [p.minutes,p.points].every(n => n == null || (Number.isSafeInteger(n) && n >= 0)) &&
         (!p.guide || (record(p.guide) && Object.values(p.guide).every(s => s == null || typeof s === 'string'))));
       add(p.files);

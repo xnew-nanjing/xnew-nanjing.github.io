@@ -69,8 +69,16 @@
       module === 'M1' ? '力学 mechanics' : module?.startsWith('P') ? '纯数学 pure maths' : '';
     const fields = [id, group, scope, topics, form, minutes > 0 && minutes + '分钟', extra, aliases,
       stage.endsWith('阶段') && stage + '测试',
-      course.includes('爱德思') && 'edexcel IAL', course.includes('基础') && '基础段',
+      course.includes('爱德思') && (group === 'IG' ? 'edexcel' : 'edexcel IAL'), course.includes('基础') && '基础段',
       course.startsWith('Pre') && '预备段', ...Object.keys(files)];
+    if (raw.teacherLabel && files['教师卷']) {
+      files['教师卷'].displayRole = raw.teacherLabel;
+      fields.push(raw.teacherLabel, '参考答案 老师卷 教师版 评分 解析', course + subject, subject + course);
+      if (raw.errata) {
+        fields.push('勘误', raw.errata);
+        files['教师卷'].previewHint = '含答案。' + raw.errata;
+      }
+    }
     if (subject === '语言培训') {
       fields.push(group + stage, stage.replace(/阶段测(?!试)/g, '阶段测试'), files['学生卷'].name);
       if (files['听力音频']) fields.push('MP3 本地音频');

@@ -45,6 +45,7 @@ nav button.selected:after{content:"";position:absolute;bottom:-1px;background:va
 .section-label>.only-slide:first-child{margin-left:auto}
 #tree .section-label{margin:0 5px 7px;border-top:1px solid var(--line);padding:15px 1px 0}
 .subject-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.subject-grid button:last-child:nth-child(odd){grid-column:1/-1}
 .subject-grid button{justify-content:center;gap:7px;height:41px;border-radius:9px;color:#545169;border:1px solid #e6e5ee;background:#fff;font-weight:540;font-size:13.5px}
 .subject-grid button:hover,.btn:hover,.modules button:hover{border-color:#c5b5f5;color:var(--primary);background:#f9f7ff}
 .subject-grid button.selected,.btn.primary,.modules button.selected{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:0 3px 6px #6231cb14}
@@ -149,6 +150,8 @@ h1{font-size:20px;line-height:1.38;letter-spacing:.1px}
 .btn{justify-content:center;min-height:35px;padding:7px 14px;gap:7px;font-size:13px;font-weight:540;line-height:19px;background:#fff;border:1px solid #dfd9f0;color:#6239bf;border-radius:8px;white-space:nowrap}
 .btn.primary:hover{background:#562bc9;color:white;border-color:#562bc9}
 .btn:active{transform:translateY(1px)}
+.correction{border-left:3px solid #d29843;color:#774808;background:#fff7e9;line-height:1.65;border-radius:3px 9px 9px 3px;margin:0 0 12px;padding:10px 14px;font-size:13px}
+.correction b{display:block;margin-bottom:3px}
 .note,.plan{display:flex;padding:12px 15px;font-size:13px;gap:8px;background:#f6f3ff;line-height:1.7;color:#564784;border-radius:9px;margin:13px 0}
 .note svg{margin-top:2px}
 .files .note,.viewer .note{background:#fff6e8;color:#915019;margin:0 0 9px}
